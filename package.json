@@ -1,0 +1,21 @@
+{
+  "name": "inventory-ia",
+  "version": "0.1.0",
+  "description": "Sistema de inventario sencillo con búsqueda, carrito y presupuestos imprimibles",
+  "main": "app.js",
+  "scripts": {
+    "start": "node app.js",
+    "import-csv": "node import_csv.js productos_ejemplo.csv"
+  },
+  "keywords": [],
+  "author": "ddsfys-code",
+  "license": "MIT",
+  "dependencies": {
+    "cors": "^2.8.5",
+    "csv-parse": "^5.0.0",
+    "dotenv": "^16.0.0",
+    "express": "^4.18.2",
+    "multer": "^1.4.5-lts.1",
+    "pg": "^8.11.0"
+  }
+}

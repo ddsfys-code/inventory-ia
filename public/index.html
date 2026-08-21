@@ -1,0 +1,189 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Inventory IA - Demo</title>
+    <style>
+      body { font-family: Arial, sans-serif; margin:20px; color:#111 }
+      input, button { padding:6px; margin-right:6px }
+      table { width:100%; border-collapse:collapse; margin-top:10px }
+      th, td { border-bottom:1px solid #eee; padding:6px; text-align:left }
+      .muted { color:#666 }
+      .controls { display:flex; gap:8px; align-items:center }
+      .cart { margin-top:16px; border-top:1px solid #ddd; padding-top:8px }
+    </style>
+  </head>
+  <body>
+    <h2>Inventory IA — Demo</h2>
+    <div class="controls">
+      <input id="search" placeholder="Buscar (palabras)" style="flex:1" />
+      <input id="minStock" type="number" min="0" value="0" style="width:120px" />
+      <button id="btnPrev">Anterior</button>
+      <button id="btnNext">Siguiente</button>
+      <span id="status" class="muted"></span>
+      <button id="clear">Vaciar DB (solo demo)</button>
+    </div>
+
+    <div id="tableWrap"></div>
+
+    <div id="cartWrap"></div>
+
+    <!-- React + Babel desde CDN para usar JSX sin build -->
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/babel-standalone@6.26.0/babel.min.js"></script>
+
+    <script type="text/babel">
+const { useState, useEffect, useCallback } = React;
+
+function App(){
+  const [q, setQ] = useState('');
+  const [minStock, setMinStock] = useState(0);
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState([]);
+  const [paging, setPaging] = useState({ total:0, showingStart:0, showingEnd:0 });
+  const [loading, setLoading] = useState(false);
+
+  const fetchData = useCallback(async (query, minStockVal, pageVal)=>{
+    setLoading(true);
+    const params = new URLSearchParams();
+    if (query) params.set('q', query);
+    if (minStockVal) params.set('minStock', minStockVal);
+    params.set('page', pageVal);
+    const r = await fetch('/api/products?' + params.toString());
+    const j = await r.json();
+    setData(j.data || []);
+    setPaging(j.paging || { total:0, showingStart:0, showingEnd:0 });
+    setLoading(false);
+  }, []);
+
+  // debounce
+  useEffect(()=>{
+    const t = setTimeout(()=>{ setPage(1); fetchData(q, minStock, 1); }, 300);
+    return ()=>clearTimeout(t);
+  }, [q, minStock]);
+
+  useEffect(()=>{ fetchData(q, minStock, page); }, [page]);
+
+  useEffect(()=>{
+    const handler = (e) => {
+      const p = e.detail.product;
+      addToCart(p);
+    };
+    window.addEventListener('add-to-cart', handler);
+    return ()=> window.removeEventListener('add-to-cart', handler);
+  }, []);
+
+  const addToCart = (product) => {
+    const cart = JSON.parse(localStorage.getItem('app_cart_v1')||'[]');
+    const idx = cart.findIndex(x=>x.id===product.id);
+    if (idx>=0){ cart[idx].cantidad += 1; } else { cart.push({ ...product, cantidad:1 }); }
+    localStorage.setItem('app_cart_v1', JSON.stringify(cart));
+    // trigger re-render
+    const ev = new Event('cart-updated'); window.dispatchEvent(ev);
+  }
+
+  const clearDB = async ()=>{
+    if (!confirm('Esto elimina TODOS los productos en la base de datos (demo). Continuar?')) return;
+    await fetch('/api/products', { method:'DELETE' }).catch(()=>{});
+    alert('No implementado: para demo, use la importación');
+  }
+
+  return (
+    <div>
+      <div style={{marginTop:10}}>
+        <input value={q} onChange={e=>setQ(e.target.value)} id="searchInput" />
+        <input type="number" value={minStock} onChange={e=>setMinStock(parseInt(e.target.value||'0',10))} />
+      </div>
+
+      <div style={{marginTop:12}}>
+        {loading ? <div>Cargando...</div> : (
+          <div>
+            <table>
+              <thead><tr><th>Código</th><th>Referencia</th><th>Nombre</th><th>Marca</th><th>Categoria</th><th>Precio</th><th>Stock</th><th></th></tr></thead>
+              <tbody>
+                {data.map(p=> (
+                  <tr key={p.id}>
+                    <td>{p.codigo}</td>
+                    <td>{p.referencia}</td>
+                    <td>{p.nombre}</td>
+                    <td>{p.marca}</td>
+                    <td>{p.categoria}</td>
+                    <td>{p.precio.toFixed(2)}</td>
+                    <td>{p.stock}</td>
+                    <td><button onClick={()=> addToCart(p) }>Agregar</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            <div style={{display:'flex',justifyContent:'space-between',marginTop:8}}>
+              <div>Mostrando {paging.showingStart}–{paging.showingEnd} de {paging.total}</div>
+              <div>
+                <button disabled={page<=1} onClick={()=>setPage(p=>Math.max(1,p-1))}>Anterior</button>
+                <button disabled={paging.showingEnd>=paging.total} onClick={()=>setPage(p=>p+1)}>Siguiente</button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <Cart />
+
+    </div>
+  );
+}
+
+function Cart(){
+  const [items, setItems] = useState([]);
+  useEffect(()=>{
+    const load = ()=> setItems(JSON.parse(localStorage.getItem('app_cart_v1')||'[]'));
+    load();
+    window.addEventListener('cart-updated', load);
+    return ()=> window.removeEventListener('cart-updated', load);
+  }, []);
+
+  useEffect(()=> localStorage.setItem('app_cart_v1', JSON.stringify(items)), [items]);
+
+  const updateQty = (id, qty)=>{
+    if (qty<1) return;
+    setItems(prev => prev.map(i=> i.id===id ? {...i, cantidad: qty} : i ));
+  }
+  const remove = (id) => setItems(prev => prev.filter(i=>i.id!==id));
+  const empty = ()=> setItems([]);
+  const total = items.reduce((s,i)=> s + i.precio * i.cantidad, 0);
+
+  const savePresupuesto = async ()=>{
+    const cliente = prompt('Nombre del cliente (opcional)');
+    const payload = { cliente, total, items: items.map(i=>({ codigo:i.codigo, referencia:i.referencia, nombre:i.nombre, precio_unitario:i.precio, cantidad:i.cantidad, subtotal: i.precio*i.cantidad })) };
+    const r = await fetch('/api/presupuestos', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify(payload) });
+    if (r.ok){ const j=await r.json(); alert('Presupuesto guardado: ' + j.voucher_code); empty(); window.location.reload(); } else alert('Error al guardar');
+  }
+
+  if (!items.length) return null;
+  return (
+    <div className="cart">
+      <h3>Carrito</h3>
+      <table>
+        <thead><tr><th>Código</th><th>Nombre</th><th>Precio</th><th>Cantidad</th><th>Subtotal</th><th></th></tr></thead>
+        <tbody>
+          {items.map(it=> (
+            <tr key={it.id}><td>{it.codigo}</td><td>{it.nombre}</td><td>{it.precio.toFixed(2)}</td><td><input type="number" value={it.cantidad} min="1" onChange={e=>updateQty(it.id, parseInt(e.target.value||'1',10))} style={{width:60}}/></td><td>{(it.precio*it.cantidad).toFixed(2)}</td><td><button onClick={()=>remove(it.id)}>Quitar</button></td></tr>
+          ))}
+        </tbody>
+      </table>
+      <div style={{display:'flex', justifyContent:'space-between', marginTop:8}}>
+        <div><button onClick={empty}>Vaciar carrito</button></div>
+        <div><strong>Total: {total.toFixed(2)}</strong><button onClick={savePresupuesto} style={{marginLeft:8}}>Guardar presupuesto</button></div>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('tableWrap')).render(<App/>);
+// mount cart separately if needed
+
+    </script>
+  </body>
+</html>
